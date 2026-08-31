@@ -16,7 +16,20 @@ export function mediaTitle(item: LocalizedMedia, lang: Lang): string {
 }
 
 export function mediaPoster(item: LocalizedMedia, lang: Lang): string | null {
-  return ((lang === "ru" && item.posterRu) || item.poster) || null;
+  return posterPair(item, lang).src;
+}
+
+/** Preferred poster plus a same-title fallback if the localized file 404s. */
+export function posterPair(item: LocalizedMedia, lang: Lang): {
+  src: string | null;
+  fallbackSrc: string | null;
+} {
+  const ru = item.posterRu || null;
+  const en = item.poster || null;
+  if (lang === "ru") {
+    return { src: ru || en, fallbackSrc: ru && en && ru !== en ? en : null };
+  }
+  return { src: en || ru, fallbackSrc: en && ru && en !== ru ? ru : null };
 }
 
 const STORAGE = "imdbw-lang";
@@ -555,6 +568,7 @@ export type Copy = {
   oldest: string;
   longest: string;
   shortest: string;
+  summerSpent: string;
   votes: (formatted: string, n: number) => string;
   minutes: (n: number) => string;
   minutesLong: (n: number) => string;
@@ -710,6 +724,7 @@ export const copy: Record<Lang, Copy> = {
     oldest: "Oldest",
     longest: "Longest",
     shortest: "Shortest",
+    summerSpent: "How I spent this summer",
     votes: (formatted, n) => `${formatted} ${enPlural(n, "vote", "votes")}`,
     minutes: (n) => `${n} min`,
     minutesLong: (n) => `${n} ${enPlural(n, "minute", "minutes")}`,
@@ -862,6 +877,7 @@ export const copy: Record<Lang, Copy> = {
     oldest: "Самые старые",
     longest: "Самые длинные",
     shortest: "Самые короткие",
+    summerSpent: "Как я провел это лето",
     votes: (formatted, n) => `${formatted} ${pluralRu(n, "голос", "голоса", "голосов")}`,
     minutes: (n) => `${n} мин`,
     minutesLong: (n) => `${n} ${pluralRu(n, "минута", "минуты", "минут")}`,
@@ -886,7 +902,7 @@ export const copy: Record<Lang, Copy> = {
     titleTypes: "Типы картин",
     onProfile: "На этом профиле IMDb",
     interests: "Интересы",
-    stillToWatch: "Вотчлист",
+    stillToWatch: "Буду смотреть",
     yetToSee: (name, kind) =>
       kind === "series"
         ? `Высоко оценённые сериалы, которые ${name} ещё не смотрел`

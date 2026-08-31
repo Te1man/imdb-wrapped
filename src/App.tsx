@@ -27,8 +27,8 @@ import {
   formatUpdatedAt,
   latestUpdatedAt,
   genreName,
-  mediaPoster,
   mediaTitle,
+  posterPair,
   tagName,
   typeLabel,
   type Copy,
@@ -83,8 +83,9 @@ function setKindParam(kind: CatalogKind) {
 
 function matchesKind(type: string | undefined, kind: CatalogKind) {
   if (kind === "all") return true;
-  if (kind === "movies") return MOVIE_TYPES.has(type || "movie");
-  return SERIES_TYPES.has(type || "");
+  const id = type || "movie";
+  if (kind === "series") return SERIES_TYPES.has(id);
+  return !SERIES_TYPES.has(id);
 }
 
 function telegramLink(url?: string | null) {
@@ -308,11 +309,22 @@ function ActivityStackPosters({ posters }: { posters: ActivityPoster[] }) {
     <>
       {posters.slice(0, 6).map((raw, k) => {
         const p = normalizeActivityPoster(raw);
-        const src = mediaPoster(p, lang) || p.poster || p.posterRu;
-        if (!src) return null;
+        const { src, fallbackSrc } = posterPair(p, lang);
+        const shown = src || fallbackSrc;
+        if (!shown) return null;
         const title = mediaTitle(p, lang);
         const href = p.url || (p.id ? `https://www.imdb.com/title/${p.id}/` : undefined);
-        const img = <img src={src} alt={title || ""} loading="lazy" />;
+        const img = (
+          <img
+            src={shown}
+            alt={title || ""}
+            loading="lazy"
+            onError={(e) => {
+              const el = e.currentTarget;
+              if (fallbackSrc && el.getAttribute("src") !== fallbackSrc) el.src = fallbackSrc;
+            }}
+          />
+        );
         return href ? (
           <a
             key={`${p.id || src}-${k}`}
@@ -369,6 +381,7 @@ function useRevealOnScroll(resetKey: string) {
 
 function Poster({
   src,
+  fallbackSrc,
   title,
   year,
   rating,
@@ -378,6 +391,7 @@ function Poster({
   rank,
 }: {
   src?: string | null;
+  fallbackSrc?: string | null;
   title: string;
   year?: number | null;
   rating?: number | null;
@@ -387,6 +401,16 @@ function Poster({
   rank?: number;
 }) {
   const { t } = useLocale();
+  const [failed, setFailed] = useState<"src" | "fallback" | null>(null);
+  useEffect(() => {
+    setFailed(null);
+  }, [src, fallbackSrc]);
+  const shown =
+    failed === "fallback" || (failed === "src" && !fallbackSrc)
+      ? null
+      : failed === "src"
+        ? fallbackSrc
+        : src;
   const label = year ? `${title} (${year})` : title;
   const body = (
     <>
@@ -402,7 +426,16 @@ function Poster({
         )}
       </div>
       <div className="poster-frame">
-        {src ? <img src={src} alt={title} loading="lazy" /> : <div className="poster-fallback">{title}</div>}
+        {shown ? (
+          <img
+            src={shown}
+            alt={title}
+            loading="lazy"
+            onError={() => setFailed(failed === "src" || !fallbackSrc ? "fallback" : "src")}
+          />
+        ) : (
+          <div className="poster-fallback">{title}</div>
+        )}
         {rank != null && <span className="poster-rank">{rank}</span>}
         {watchlisted && (
           <span className={`poster-watch${rank != null ? " shifted" : ""}`} title={t.inWatchlist} aria-label={t.inWatchlist}>
@@ -432,6 +465,21 @@ function Poster({
   );
 }
 
+function RatingCap({ value }: { value: number }) {
+  return (
+    <span className="poster-rate-cap">
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M12 2.6l2.76 5.84 6.4.84-4.7 4.38 1.2 6.32L12 17.02 6.34 19.98l1.2-6.32-4.7-4.38 6.4-.84L12 2.6z" />
+      </svg>
+      {value}
+    </span>
+  );
+}
+
+function ratingCaption(card: TitleCard) {
+  return card.userRating != null ? <RatingCap value={card.userRating} /> : undefined;
+}
+
 function vsAvgCaption(card: TitleCard) {
   if (card.userRating == null || card.imdbRating == null) return undefined;
   return (
@@ -448,23 +496,28 @@ function PosterRow({
   caption,
   watchlistedIds,
   className,
+  count,
 }: {
   heading: string;
   items: TitleCard[];
   caption?: (t: TitleCard) => ReactNode;
   watchlistedIds?: Set<string>;
   className?: string;
+  count?: string;
 }) {
   const { lang } = useLocale();
   if (!items.length) return null;
   return (
     <section className={className ? `block ${className}` : "block"}>
-      <h2>{heading}</h2>
+      <h2>
+        {heading}
+        {count ? <span className="block-n">{count}</span> : null}
+      </h2>
       <div className="poster-row">
         {items.map((t) => (
           <Poster
             key={`${t.id}-${t.title}-${t.ratedOn}`}
-            src={mediaPoster(t, lang)}
+            {...posterPair(t, lang)}
             title={mediaTitle(t, lang)}
             year={t.year}
             rating={t.userRating}
@@ -558,7 +611,7 @@ function ToggledPosterRow({
         {current.items.map((t) => (
           <Poster
             key={`${t.id}-${t.title}-${t.ratedOn}`}
-            src={mediaPoster(t, lang)}
+            {...posterPair(t, lang)}
             title={mediaTitle(t, lang)}
             year={t.year}
             rating={t.userRating}
@@ -662,7 +715,7 @@ function HighsAndLowsBlock({
             <div key={cell.key} className="highs-item">
               <span className="highs-label">{cell.label}</span>
               <Poster
-                src={mediaPoster(card, lang)}
+                {...posterPair(card, lang)}
                 title={mediaTitle(card, lang)}
                 year={card.year}
                 rating={card.userRating}
@@ -729,7 +782,7 @@ function BestOfYear({
       </div>
       <div className="bestof-lead">
         <Poster
-          src={mediaPoster(lead, lang)}
+          {...posterPair(lead, lang)}
           title={mediaTitle(lead, lang)}
           year={lead.year}
           rating={lead.userRating}
@@ -741,7 +794,7 @@ function BestOfYear({
         {nine.map((card) => (
           <Poster
             key={card.id || card.title}
-            src={mediaPoster(card, lang)}
+            {...posterPair(card, lang)}
             title={mediaTitle(card, lang)}
             year={card.year}
             rating={card.userRating}
@@ -755,7 +808,7 @@ function BestOfYear({
           {ten.map((card) => (
             <Poster
               key={card.id || card.title}
-              src={mediaPoster(card, lang)}
+              {...posterPair(card, lang)}
               title={mediaTitle(card, lang)}
               year={card.year}
               rating={card.userRating}
@@ -793,7 +846,7 @@ function MilestonesBlock({
           <article className="milestone-end">
             <h3>{t.firstRated(kind)}</h3>
             <Poster
-              src={mediaPoster(stats.first, lang)}
+              {...posterPair(stats.first, lang)}
               title={mediaTitle(stats.first, lang)}
               year={stats.first.year}
               rating={stats.first.userRating}
@@ -815,7 +868,7 @@ function MilestonesBlock({
                       </div>
                       <div className="milestone-art">
                         <Poster
-                          src={mediaPoster(card, lang)}
+                          {...posterPair(card, lang)}
                           title={mediaTitle(card, lang)}
                           year={card.year}
                           rating={card.userRating}
@@ -834,7 +887,7 @@ function MilestonesBlock({
           <article className="milestone-end last">
             <h3>{t.mostRecent(kind)}</h3>
             <Poster
-              src={mediaPoster(stats.last, lang)}
+              {...posterPair(stats.last, lang)}
               title={mediaTitle(stats.last, lang)}
               year={stats.last.year}
               rating={stats.last.userRating}
@@ -1422,7 +1475,16 @@ function WatchlistBlock({
   if (!items.length) return null;
 
   const added =
-    year === "all" ? [] : items.filter((tItem) => tItem.addedOn?.startsWith(year));
+    year === "all"
+      ? []
+      : items
+          .filter((tItem) => tItem.addedOn?.startsWith(year))
+          .slice()
+          .sort(
+            (a, b) =>
+              (b.addedOn || "").localeCompare(a.addedOn || "") ||
+              (a.title || "").localeCompare(b.title || ""),
+          );
   const byYear = new Map<string, number>();
   for (const tItem of items) {
     const y = tItem.addedOn?.slice(0, 4);
@@ -1447,7 +1509,9 @@ function WatchlistBlock({
             <li key={y}>
               <button type="button" onClick={() => onSelectYear(y)}>
                 <b>{y}</b>
-                <span>{fmt(n, lang)} {t.added}</span>
+                <span>
+                  {fmt(n, lang)} {t.added}
+                </span>
               </button>
             </li>
           ))}
@@ -1489,11 +1553,11 @@ function WatchlistBlock({
           <span>{t.addedIn(year)}</span>
         </article>
       </div>
-      <div className="poster-row">
+      <div className="poster-row yet-row">
         {added.map((item) => (
           <Poster
             key={item.id}
-            src={mediaPoster(item, lang)}
+            {...posterPair(item, lang)}
             title={mediaTitle(item, lang)}
             year={item.year}
             href={item.url}
@@ -1512,9 +1576,12 @@ function isIndianTitle(item: WatchlistItem) {
 
 function YetToSee({ items, kind }: { items: WatchlistItem[]; kind: CatalogKind }) {
   const { t, lang } = useLocale();
+  const { wrapped } = useData();
+  const ratedIds = useMemo(() => new Set(wrapped.ratedIds || []), [wrapped]);
   const pool = useMemo(() => {
     const eligible = items.filter(
       (item) =>
+        !ratedIds.has(item.id) &&
         matchesKind(item.type, kind) &&
         item.poster &&
         item.imdbRating != null &&
@@ -1527,7 +1594,7 @@ function YetToSee({ items, kind }: { items: WatchlistItem[]; kind: CatalogKind }
     const preferred = eligible.filter((item) => (item.votes || 0) >= 25_000);
     const rest = eligible.filter((item) => (item.votes || 0) < 25_000);
     return [...preferred, ...rest].slice(0, 8);
-  }, [items, kind]);
+  }, [items, kind, ratedIds]);
   if (pool.length < 4) return null;
   return (
     <section className="block yet-to-see">
@@ -1536,7 +1603,7 @@ function YetToSee({ items, kind }: { items: WatchlistItem[]; kind: CatalogKind }
         {pool.map((item) => (
           <Poster
             key={item.id}
-            src={mediaPoster(item, lang)}
+            {...posterPair(item, lang)}
             title={mediaTitle(item, lang)}
             year={item.year}
             rating={item.imdbRating}
@@ -1578,6 +1645,47 @@ function InterestsBlock({
         ))}
       </div>
     </section>
+  );
+}
+
+function ExtraIco({ name }: { name: "ratings" | "watchlist" | "badges" | "lists" }) {
+  return (
+    <svg viewBox="0 0 24 24" className="extra-ico" aria-hidden="true">
+      {name === "ratings" && (
+        <path d="M12 2.6l2.76 5.84 6.4.84-4.7 4.38 1.2 6.32L12 17.02 6.34 19.98l1.2-6.32-4.7-4.38 6.4-.84L12 2.6z" />
+      )}
+      {name === "watchlist" && (
+        <path
+          fillRule="evenodd"
+          d="M1.8 12C3.5 7.4 7.4 4.6 12 4.6S20.5 7.4 22.2 12C20.5 16.6 16.6 19.4 12 19.4S3.5 16.6 1.8 12zm10.2 3.5A3.5 3.5 0 1 0 12 8.5a3.5 3.5 0 0 0 0 7z"
+        />
+      )}
+      {name === "badges" && (
+        <>
+          <path
+            fillRule="evenodd"
+            d="M9.58 2.85A2.62 2.62 0 0 1 14.42 2.85 2.62 2.62 0 0 1 17.85 6.28 2.62 2.62 0 0 1 17.85 11.12 2.62 2.62 0 0 1 14.42 14.55 2.62 2.62 0 0 1 9.58 14.55 2.62 2.62 0 0 1 6.15 11.12 2.62 2.62 0 0 1 6.15 6.28 2.62 2.62 0 0 1 9.58 2.85ZM6.85 8.7a5.15 5.15 0 1 0 10.3 0 5.15 5.15 0 1 0-10.3 0ZM8.05 8.7a3.95 3.95 0 1 0 7.9 0 3.95 3.95 0 1 0-7.9 0"
+          />
+          <path d="M8.55 13.2 5.35 20.85l2.35-1.7 1.7 2.15 1.95-8.05zm6.9 0 3.2 7.65-2.35-1.7-1.7 2.15-1.95-8.05z" />
+        </>
+      )}
+      {name === "lists" && (
+        <>
+          <path
+            d="M8.4 2.7h11A1.8 1.8 0 0 1 21.2 4.5v12.6a1.8 1.8 0 0 1-1.8 1.8h-.7V5.7A2.1 2.1 0 0 0 16.6 3.6H8.4V2.7z"
+            opacity="0.4"
+          />
+          <path d="M2.8 5.3h12.2A1.8 1.8 0 0 1 16.8 7.1v13a1.8 1.8 0 0 1-1.8 1.8H2.8A1.8 1.8 0 0 1 1 20.1v-13A1.8 1.8 0 0 1 2.8 5.3z" />
+          <path
+            d="M5.2 11h7.6M5.2 14.15h7.6M5.2 17.3h4.8"
+            fill="none"
+            stroke="#1a1a1a"
+            strokeWidth="1.35"
+            strokeLinecap="round"
+          />
+        </>
+      )}
+    </svg>
   );
 }
 
@@ -1783,8 +1891,8 @@ export default function App() {
         {!(year !== "all" && !stats.toDate) && (
           <ToggledPosterRow
             key={`${year}-${kind}-highlow`}
-            a={{ heading: t.highest, items: stats.highest }}
-            b={{ heading: t.lowest, items: stats.lowest }}
+            a={{ heading: t.highest, items: stats.highest, caption: ratingCaption }}
+            b={{ heading: t.lowest, items: stats.lowest, caption: ratingCaption }}
             watchlistedIds={watchlistedIds}
           />
         )}
@@ -1835,7 +1943,7 @@ export default function App() {
               {stats.series.map((s) => (
                 <Poster
                   key={s.id || s.name}
-                  src={mediaPoster(s, lang)}
+                  {...posterPair(s, lang)}
                   title={mediaTitle(s, lang)}
                   year={s.year}
                   href={s.id ? `https://www.imdb.com/title/${s.id}/` : undefined}
@@ -1863,8 +1971,8 @@ export default function App() {
         />
         <ToggledPosterRow
           key={`${year}-${kind}-age`}
-          a={{ heading: t.newest, items: stats.newest }}
-          b={{ heading: t.oldest, items: stats.oldest }}
+          a={{ heading: t.newest, items: stats.newest, caption: (card) => (card.year != null ? String(card.year) : undefined) }}
+          b={{ heading: t.oldest, items: stats.oldest, caption: (card) => (card.year != null ? String(card.year) : undefined) }}
           watchlistedIds={watchlistedIds}
         />
         <ToggledPosterRow
@@ -1873,6 +1981,16 @@ export default function App() {
           b={{ heading: t.shortest, items: stats.shortest, caption: (card) => t.minutes(card.runtimeMin || 0) }}
           watchlistedIds={watchlistedIds}
         />
+        {year !== "all" && (
+          <PosterRow
+            key={`${year}-${kind}-summer`}
+            className="summer-row"
+            heading={t.summerSpent}
+            count={t.titlesByKind(fmt((stats.summer || []).length, lang), (stats.summer || []).length, kind)}
+            items={stats.summer || []}
+            watchlistedIds={watchlistedIds}
+          />
+        )}
 
         {stats.decades.length > 0 && (
           <section className="block">
@@ -1983,27 +2101,39 @@ export default function App() {
           <h2>{t.onProfile}</h2>
           <div className="extra-grid">
             <a href={`${wrapped.profile.url}/ratings`} target="_blank" rel="noreferrer">
-              <strong>
-                <CountUp value={stats.count} />
-              </strong>
+              <span className="extra-head">
+                <strong>
+                  <CountUp value={stats.count} />
+                </strong>
+                <ExtraIco name="ratings" />
+              </span>
               <span>{t.allTimeRatings(kind)}</span>
             </a>
             <a href="#watchlist">
-              <strong>
-                <CountUp value={watchAdded} />
-              </strong>
-              <span>{t.stillToWatch}</span>
+              <span className="extra-head">
+                <strong>
+                  <CountUp value={watchAdded} />
+                </strong>
+                <ExtraIco name="watchlist" />
+              </span>
+              <span>{t.watchlist}</span>
             </a>
             <a href={`${wrapped.profile.url}/badges/`} target="_blank" rel="noreferrer">
-              <strong>
-                <CountUp value={wrapped.profile.badges} />
-              </strong>
+              <span className="extra-head">
+                <strong>
+                  <CountUp value={wrapped.profile.badges} />
+                </strong>
+                <ExtraIco name="badges" />
+              </span>
               <span>{t.badges(wrapped.profile.badges)}</span>
             </a>
             <a href={`${wrapped.profile.url}/lists/`} target="_blank" rel="noreferrer">
-              <strong>
-                <CountUp value={wrapped.profile.lists.length} />
-              </strong>
+              <span className="extra-head">
+                <strong>
+                  <CountUp value={wrapped.profile.lists.length} />
+                </strong>
+                <ExtraIco name="lists" />
+              </span>
               <span>{t.collections(wrapped.profile.lists.length)}</span>
             </a>
           </div>
@@ -2014,7 +2144,7 @@ export default function App() {
                 {wrapped.profile.favorites.map((card) => (
                   <Poster
                     key={card.id}
-                    src={mediaPoster(card, lang)}
+                    {...posterPair(card, lang)}
                     title={mediaTitle(card, lang)}
                     year={card.year}
                     rating={card.userRating}

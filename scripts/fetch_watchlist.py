@@ -404,12 +404,29 @@ def merge_live(csv_items: list[dict], live_items: list[dict]) -> list[dict]:
             merged.append(live)
     leftover = [it for it in csv_items if it["id"] not in seen]
     if leftover:
-        merged.extend(leftover)
-    print(
-        f"merged live {len(live_items)} + csv leftover {len(leftover)} = {len(merged)}",
-        flush=True,
-    )
+        print(
+            f"Dropping {len(leftover)} CSV titles that are no longer on the live watchlist",
+            flush=True,
+        )
+    print(f"merged live {len(merged)} titles", flush=True)
     return merged
+
+
+def write_live_cache(items: list[dict]) -> None:
+    CACHE.mkdir(parents=True, exist_ok=True)
+    (CACHE / "watchlist-live.json").write_text(json.dumps({"items": items}, ensure_ascii=False))
+
+
+def read_live_cache() -> list[dict]:
+    path = CACHE / "watchlist-live.json"
+    if not path.exists():
+        return []
+    try:
+        raw = json.loads(path.read_text())
+        items = raw.get("items") if isinstance(raw, dict) else raw
+        return items if isinstance(items, list) else []
+    except Exception:  # noqa: BLE001
+        return []
 
 
 def payload(items: list[dict], source: str) -> dict:
@@ -429,26 +446,39 @@ def main() -> int:
     if not CSV_PATH.exists():
         print(f"Missing {CSV_PATH}", flush=True)
         return 1
-    items = parse_csv(CSV_PATH)
+    csv_items = parse_csv(CSV_PATH)
+    items = csv_items
     source = "csv"
     print(f"CSV watchlist: {len(items)} titles", flush=True)
+    live_ok = False
     if live:
         try:
             live_items = live_watchlist()
             if live_items:
-                items = merge_live(items, live_items)
+                items = merge_live(csv_items, live_items)
+                write_live_cache(items)
                 source = "imdb+csv"
+                live_ok = True
             else:
                 # Last resort: blocked HTML scrape (usually returns 0 now).
                 ids = live_ids_html()
                 if ids:
                     items = merge_live(
-                        items,
+                        csv_items,
                         [{"id": tid, "title": tid, "url": f"https://www.imdb.com/title/{tid}/"} for tid in ids],
                     )
-                    source = "imdb+csv" if len(ids) >= 20 else "csv"
+                    if len(ids) >= 20:
+                        write_live_cache(items)
+                        source = "imdb+csv"
+                        live_ok = True
         except Exception as exc:  # noqa: BLE001
             print(f"live fetch skipped: {exc}", flush=True)
+    if not live_ok:
+        cached = read_live_cache()
+        if len(cached) >= 20:
+            items = merge_live(csv_items, cached)
+            source = "cache+csv"
+            print(f"Using cached live watchlist ({len(items)} titles)", flush=True)
     items = enrich(items)
     body = json.dumps(payload(items, source), ensure_ascii=False)
     OUT.parent.mkdir(parents=True, exist_ok=True)

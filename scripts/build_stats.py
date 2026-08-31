@@ -977,10 +977,35 @@ def apply_first_rated(items: list[dict]) -> list[dict]:
         it["ratedDay"] = dt.day
 
     cache_path.write_text(json.dumps(cache, sort_keys=True))
+    apply_rate_order(items)
     items.sort(key=lambda r: (r["ratedOn"], r.get("title") or ""), reverse=True)
     print(f"Latest scores from GraphQL: {score_updated}", flush=True)
     print(f"Re-rates kept in original year: {moved}", flush=True)
     return items
+
+
+def apply_rate_order(items: list[dict]) -> None:
+    """Stamp IMDb ratings-list index (0 = most recently rated)."""
+    path = CACHE / "user-ratings.json"
+    if not path.exists():
+        return
+    raw = json.loads(path.read_text())
+    rows = raw.get("ratings") if isinstance(raw, dict) else None
+    if not isinstance(rows, dict) or not rows:
+        return
+    order = {tid: i for i, tid in enumerate(rows)}
+    missing = 10**9
+    for it in items:
+        tid = it.get("id")
+        it["rateOrder"] = order[tid] if tid in order else missing
+
+
+def older_first_key(it: dict) -> tuple:
+    """Calendar date, then IMDb rating recency (higher index = rated earlier that day)."""
+    order = it.get("rateOrder")
+    if not isinstance(order, int):
+        order = 10**9
+    return (it.get("ratedOn") or "0000-00-00", -order, it.get("id") or "")
 
 
 def slug(title: str) -> str:
@@ -1737,6 +1762,105 @@ def is_best_title(item: dict) -> bool:
     return is_feature(item)
 
 
+def summer_watch_date(item: dict, year: int) -> str | None:
+    """First-rated date if it falls in this year's Jun–Aug window.
+
+    Summer chronology follows the first rating (when the title was actually
+    watched). A later re-rate keeps the latest score on the card but does
+    not move the title.
+    """
+    start, end = f"{year:04d}-06-01", f"{year:04d}-08-31"
+    first = item.get("firstRatedOn") or item.get("ratedOn")
+    if first and start <= first <= end:
+        return first
+    return None
+
+
+def _summer_latest_score_key(item: dict) -> tuple:
+    last = item.get("lastRatedOn") or item.get("firstRatedOn") or ""
+    order = item.get("rateOrder") if isinstance(item.get("rateOrder"), int) else 10**9
+    show = 0 if is_series_show(item) else 1
+    return (last, -order, show)
+
+
+def compact_summer_card(item: dict, rated_on: str) -> dict:
+    """Poster card for the summer row; episodes collapse to the parent series."""
+    if is_series_item(item) and not is_series_show(item) and item.get("series"):
+        sid = item.get("seriesId")
+        card = compact_title(item)
+        card["id"] = sid or item.get("id")
+        card["title"] = item["series"]
+        if item.get("seriesTitleRu"):
+            card["titleRu"] = item["seriesTitleRu"]
+        elif "titleRu" in card:
+            del card["titleRu"]
+        if item.get("seriesPoster"):
+            card["poster"] = item["seriesPoster"]
+        if item.get("seriesPosterRu"):
+            card["posterRu"] = item["seriesPosterRu"]
+        elif "posterRu" in card:
+            del card["posterRu"]
+        card["year"] = item.get("seriesYear") or item.get("releaseYear")
+        card["type"] = "tvSeries"
+        card["season"] = None
+        card["episode"] = None
+        card["ratedOn"] = rated_on
+        if sid:
+            card["url"] = f"https://www.imdb.com/title/{sid}/"
+        return card
+    card = compact_title(item)
+    card["ratedOn"] = rated_on
+    return card
+
+
+def summer_key(item: dict) -> str:
+    if is_series_show(item):
+        return item.get("id") or item.get("title") or ""
+    if is_series_item(item):
+        return item.get("seriesId") or item.get("series") or item.get("id") or item.get("title") or ""
+    return item.get("id") or item.get("title") or ""
+
+
+def summer_titles(items: list[dict], year: int | None, *, kind: str) -> list[dict]:
+    if year is None:
+        return []
+    picked: list[tuple[str, dict]] = []
+    for it in items:
+        dated = summer_watch_date(it, year)
+        if not dated:
+            continue
+        if kind == "movies":
+            if not is_movie_item(it):
+                continue
+        elif kind == "series":
+            if not is_series_item(it):
+                continue
+        elif not (is_movie_item(it) or is_series_item(it)):
+            continue
+        picked.append((dated, it))
+    grouped: dict[str, list[tuple[str, dict]]] = {}
+    for dated, it in picked:
+        grouped.setdefault(summer_key(it), []).append((dated, it))
+    collapsed: list[tuple[str, int, dict]] = []
+    for rows in grouped.values():
+        sort_date = max(d for d, _ in rows)
+        visual = next((it for _, it in rows if is_series_show(it)), None)
+        if visual is None:
+            visual = max(rows, key=lambda pair: pair[0])[1]
+        latest = max(rows, key=lambda pair: _summer_latest_score_key(pair[1]))[1]
+        card = compact_summer_card(visual, sort_date)
+        if latest.get("userRating") is not None:
+            card["userRating"] = latest["userRating"]
+        same_day = [it for d, it in rows if d == sort_date]
+        recency = min(
+            (it.get("rateOrder") if isinstance(it.get("rateOrder"), int) else 10**9)
+            for it in same_day
+        )
+        collapsed.append((sort_date, recency, card))
+    collapsed.sort(key=lambda row: (row[0], -row[1], row[2].get("id") or ""))
+    return [card for _, _, card in reversed(collapsed)]
+
+
 def compact_title(item: dict) -> dict:
     out = {
         "id": item.get("id"),
@@ -2052,10 +2176,7 @@ def stats_for(
         if it.get("userRating") and it.get("imdbRating")
     ]
     delta = sum(u - i for u, i in paired) / len(paired) if paired else 0
-    ordered = sorted(
-        items,
-        key=lambda it: (it.get("ratedOn") or "9999-99-99", it.get("id") or "", it.get("title") or ""),
-    )
+    ordered = sorted(items, key=older_first_key)
     first = ordered[0] if ordered else None
     last = ordered[-1] if ordered else None
     step = 50 if year is not None else 500
@@ -2146,6 +2267,7 @@ def stats_for(
         "oldest": oldest,
         "longest": longest,
         "shortest": shortest,
+        "summer": [],
         "genres": [{"name": k, "count": v} for k, v in genres.most_common(12)],
         "decades": [{"name": k, "count": v} for k, v in sorted(decades.items(), key=lambda kv: kv[0])],
         "countries": [
@@ -2213,10 +2335,11 @@ def watchlist_count() -> int:
     return 0
 
 
-def stats_bundle(items: list[dict], year: int | None) -> dict:
+def stats_bundle(items: list[dict], year: int | None, *, catalog: list[dict] | None = None) -> dict:
     movies = [it for it in items if is_movie_item(it)]
     series = [it for it in items if is_series_item(it)]
-    return {
+    source = catalog if catalog is not None else items
+    bundle = {
         "all": stats_for(items, year, best_require=is_best_title),
         "movies": stats_for(movies, year, best_require=is_best_movie),
         "series": stats_for(
@@ -2227,12 +2350,16 @@ def stats_bundle(items: list[dict], year: int | None) -> dict:
             best_require=is_best_series,
         ),
     }
+    for kind, stats in bundle.items():
+        stats["summer"] = summer_titles(source, year, kind=kind)
+    return bundle
 
 
 def build(items: list[dict]) -> dict:
     # Re-apply RU titles/posters from durable cache (or fetch gaps) before
     # compacting cards — enriched.json alone is not enough after a rebuild.
     apply_ru_locale(items)
+    apply_rate_order(items)
     identity = hydrate_identity()
     favorites = list(identity.get("favorites") or [])
     if favorites:
@@ -2240,7 +2367,10 @@ def build(items: list[dict]) -> dict:
         apply_ru_cards(favorites)
     names = display_names(CFG, identity.get("username") or "User")
     years = sorted({it["ratedYear"] for it in items}, reverse=True)
-    by_year = {str(y): stats_bundle([it for it in items if it["ratedYear"] == y], y) for y in years}
+    by_year = {
+        str(y): stats_bundle([it for it in items if it["ratedYear"] == y], y, catalog=items)
+        for y in years
+    }
     payload = {
         "profile": {
             "username": identity.get("username") or names["en"],
@@ -2266,6 +2396,12 @@ def build(items: list[dict]) -> dict:
         "defaultYear": years[0] if years else YEAR,
         "allTime": stats_bundle(items, None),
         "byYear": by_year,
+        "ratedIds": sorted({
+            tid
+            for it in items
+            for tid in (it.get("id"), it.get("seriesId"))
+            if tid
+        }),
         "coverage": {
             "parsed": len(items),
             "withPoster": sum(1 for it in items if it.get("poster")),

@@ -87,6 +87,7 @@ export type YearStats = {
   oldest: TitleCard[];
   longest: TitleCard[];
   shortest: TitleCard[];
+  summer: TitleCard[];
   genres: NamedCount[];
   decades: NamedCount[];
   countries: NamedCount[];
@@ -145,6 +146,7 @@ export type WrappedData = {
   defaultYear: number;
   allTime: YearBundle;
   byYear: Record<string, YearBundle>;
+  ratedIds: string[];
   coverage: { parsed: number; withPoster: number; withId: number };
 };
 

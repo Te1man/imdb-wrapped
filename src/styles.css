@@ -270,6 +270,14 @@ main > .block:last-child { margin-bottom: 0; }
   height: 1px;
   background: var(--line);
 }
+.block h2 .block-n {
+  color: var(--muted);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: none;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
 .block.bestof h2::after {
   content: none;
 }
@@ -971,6 +979,25 @@ button.activity-col {
   overflow: hidden;
   text-align: center;
 }
+.poster-cap:has(.poster-rate-cap) {
+  color: var(--yellow);
+  -webkit-line-clamp: unset;
+}
+.poster-rate-cap {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  color: var(--yellow);
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1;
+}
+.poster-rate-cap svg {
+  width: 12px;
+  height: 12px;
+  fill: currentColor;
+}
 .vs-avg .poster-cap {
   display: block;
   text-align: center;
@@ -1580,12 +1607,14 @@ button.activity-col {
   background: var(--line);
 }
 
-.yet-row > .poster {
+.yet-row > .poster,
+.summer-row .poster-row > .poster {
   flex-basis: calc((100% - 7 * clamp(8px, 1.2vw, 12px)) / 8);
   width: calc((100% - 7 * clamp(8px, 1.2vw, 12px)) / 8);
 }
 @media (max-width: 720px) {
-  .yet-row > .poster {
+  .yet-row > .poster,
+  .summer-row .poster-row > .poster {
     flex-basis: calc((100% - 3 * 12px) / 4);
     width: calc((100% - 3 * 12px) / 4);
   }
@@ -1641,17 +1670,42 @@ button.activity-col {
   gap: 16px;
 }
 .extra-grid > * {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
   background: #1a1a1a;
   border: 1px solid var(--line);
   padding: 20px;
   border-radius: 6px;
+  transition: border-color 0.15s ease;
+}
+.extra-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 40px;
 }
 .extra-grid strong {
   font-family: "Bebas Neue", sans-serif;
   font-size: 40px;
   display: block;
+  line-height: 1;
 }
-.extra-grid > * > span { color: var(--muted); font-size: 13px; }
+.extra-ico {
+  display: block;
+  width: 34px;
+  height: 34px;
+  flex-shrink: 0;
+  fill: var(--yellow);
+}
+.extra-grid > * > span:not(.extra-head) {
+  color: var(--muted);
+  font-size: 13px;
+}
+@media (hover: hover) {
+  .extra-grid > a:hover { border-color: var(--yellow); }
+}
 
 .interest-grid {
   display: grid;
