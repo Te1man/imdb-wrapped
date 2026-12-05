@@ -122,20 +122,6 @@ function yearByline(
   return t.yearInFilm;
 }
 
-function readYearParam(data: WrappedData = FALLBACK_STATS): string {
-  const y = new URLSearchParams(window.location.search).get("year");
-  if (y === "all") return "all";
-  if (y && data.byYear[y]) return y;
-  return String(data.defaultYear);
-}
-
-function setYearParam(year: string, data: WrappedData) {
-  const url = new URL(window.location.href);
-  if (year === String(data.defaultYear)) url.searchParams.delete("year");
-  else url.searchParams.set("year", year);
-  window.history.replaceState({}, "", url);
-}
-
 function weekdayCounts(daily: Record<string, number>) {
   const counts = [0, 0, 0, 0, 0, 0, 0];
   for (const [date, n] of Object.entries(daily)) {
@@ -1692,7 +1678,12 @@ function ExtraIco({ name }: { name: "ratings" | "watchlist" | "badges" | "lists"
 export default function App() {
   const { lang, setLang, t } = useLocale();
   const { wrapped, watchlist } = useData();
-  const [year, setYear] = useState(() => readYearParam(FALLBACK_STATS));
+  const [requestedYear, setRequestedYear] = useState(() => new URLSearchParams(window.location.search).get("year"));
+  const selectedYear = requestedYear === "all" || (requestedYear && Object.hasOwn(wrapped.byYear, requestedYear))
+    ? requestedYear
+    : null;
+  const year = selectedYear ?? String(wrapped.defaultYear);
+  const previewYear = selectedYear ?? "all";
   const [kind, setKind] = useState<CatalogKind>(readKindParam);
   const bundle = (year === "all" ? wrapped.allTime : wrapped.byYear[year]) ?? wrapped.allTime;
   const stats: YearStats = bundle[kind] ?? bundle.all;
@@ -1701,21 +1692,21 @@ export default function App() {
     [watchlist],
   );
 
-  useEffect(() => {
-    if (year !== "all" && !wrapped.byYear[year]) {
-      setYear(String(wrapped.defaultYear));
-    }
-  }, [wrapped, year]);
+  function selectYear(next: string) {
+    const url = new URL(window.location.href);
+    url.searchParams.set("year", next);
+    window.history.replaceState({}, "", url);
+    setRequestedYear(next);
+  }
 
   useRevealOnScroll(`${year}-${kind}-${stats.count}`);
 
   useEffect(() => {
-    setYearParam(year, wrapped);
     setKindParam(kind);
-    const yearLabel = year === "all" ? t.allTime : stats.label;
+    const yearLabel = previewYear === "all" ? t.allTime : stats.label;
     const kindLabel = kind === "all" ? "" : ` · ${kind === "movies" ? t.kindMovies : t.kindSeries}`;
     document.title = `${t.displayName} · ${yearLabel}${kindLabel} · IMDb Wrapped`;
-  }, [year, kind, stats.label, t.allTime, t.displayName, t.kindMovies, t.kindSeries, wrapped]);
+  }, [previewYear, kind, stats.label, t.allTime, t.displayName, t.kindMovies, t.kindSeries]);
 
   const maxSpread = Math.max(1, ...Object.values(stats.ratingsSpread));
   const maxGenre = Math.max(1, ...stats.genres.map((g) => g.count));
@@ -1752,7 +1743,7 @@ export default function App() {
         <KindSwitch value={kind} onChange={setKind} />
         <div className="hero-copy">
           <div className="hero-identity">
-            <YearSelect value={year} years={wrapped.years} onChange={setYear} />
+            <YearSelect value={year} years={wrapped.years} onChange={selectYear} />
             <div className="hero-byline-row">
               <a className="hero-byline" href={wrapped.profile.url} target="_blank" rel="noreferrer">
                 <img src={wrapped.profile.avatar} alt="" />
@@ -1766,7 +1757,7 @@ export default function App() {
                   )}
                 </span>
               </a>
-              <ShareButton year={year} />
+              <ShareButton year={previewYear} />
             </div>
           </div>
         </div>
@@ -1774,7 +1765,7 @@ export default function App() {
 
       <main>
         {year === "all" ? (
-          <YearlyActivityBlock kind={kind} onSelectYear={setYear} />
+          <YearlyActivityBlock kind={kind} onSelectYear={selectYear} />
         ) : (
           <ActivityBlock stats={stats} year={year} />
         )}
@@ -2095,7 +2086,7 @@ export default function App() {
         <PeopleRow heading={t.directors} people={stats.directors} />
         <PeopleRow heading={t.stars} people={stats.stars} />
 
-        <WatchlistBlock data={watchlist} year={year} kind={kind} onSelectYear={setYear} />
+        <WatchlistBlock data={watchlist} year={year} kind={kind} onSelectYear={selectYear} />
 
         <section className="block extras">
           <h2>{t.onProfile}</h2>

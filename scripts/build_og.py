@@ -462,7 +462,8 @@ def main() -> None:
     cfg = load_config()
     data = json.loads(STATS.read_text())
     names = display_names(cfg, fallback=(data.get("profile") or {}).get("username") or "User")
-    default_year = str(data.get("defaultYear") or "")
+    # The profile URL previews the entire viewing history. Annual recaps have their own URLs.
+    default_year = "all"
     years = [str(y) for y in (data.get("years") or [])]
     year_keys = years + ["all"]
     avatar_url = (data.get("profile") or {}).get("avatar") or ""
