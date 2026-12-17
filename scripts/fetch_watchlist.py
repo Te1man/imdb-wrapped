@@ -13,6 +13,7 @@ import urllib.request
 from datetime import datetime
 from pathlib import Path
 
+from count_json import write_count_from_stats
 from user_config import load_config, parse_profile_url
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -496,6 +497,7 @@ def main() -> int:
             if isinstance(stats.get("profile"), dict):
                 stats["profile"]["watchlist"] = len(items)
             stats_path.write_text(json.dumps(stats, ensure_ascii=False))
+            write_count_from_stats(stats)
         except Exception as exc:  # noqa: BLE001
             print(f"stats stamp bump skipped: {exc}", flush=True)
     posters = sum(1 for it in items if it.get("poster"))

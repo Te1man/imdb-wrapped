@@ -13,6 +13,7 @@ from collections import Counter, defaultdict
 from datetime import datetime
 from pathlib import Path
 
+from count_json import write_count_from_stats
 from user_config import display_names, load_config, parse_profile_url, telegram_url
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -2420,6 +2421,7 @@ def write_stats_payload(payload: dict) -> Path:
     dest = OUT / "stats.json"
     dest.write_text(text)
     (public_data / "stats.json").write_text(text)
+    write_count_from_stats(payload)
     return dest
 
 

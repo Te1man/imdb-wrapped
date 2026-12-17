@@ -8,7 +8,7 @@
     "dev": "vite",
     "og": "python3 scripts/build_og.py",
     "predata": "mkdir -p public/data",
-    "copy-data": "mkdir -p public/data && cp -f src/data/stats.json src/data/watchlist.json public/data/",
+    "copy-data": "mkdir -p public/data && cp -f src/data/stats.json src/data/watchlist.json public/data/ && python3 scripts/count_json.py",
     "build": "npm run copy-data && python3 scripts/build_og.py && vite build",
     "build:imdb": "npm run copy-data && python3 scripts/build_og.py && VITE_BASE=/imdb/ vite build",
     "preview": "vite preview",

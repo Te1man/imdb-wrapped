@@ -64,7 +64,7 @@ npm run build        # production bundle
 
 ## Auto-refresh (your own server)
 
-The site loads `data/stats.json` and `data/watchlist.json` at runtime. Keep the IMDb profile (ratings, watchlist, lists) **public**.
+The site loads `data/stats.json` and `data/watchlist.json` at runtime. The same publish step also writes a tiny `data/count.json` (rated title count and timestamps) for external watchers. Keep the IMDb profile (ratings, watchlist, lists) **public**.
 
 Anyone forking this repo can run hourly updates on **their** VPS:
 
