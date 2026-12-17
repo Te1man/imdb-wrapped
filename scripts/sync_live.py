@@ -22,7 +22,7 @@ def main() -> int:
     run([sys.executable, "scripts/build_stats.py", "--live"])
     run([sys.executable, "scripts/fetch_watchlist.py", "--live"])
     run([sys.executable, "scripts/build_og.py"])
-    for name in ("stats.json", "watchlist.json"):
+    for name in ("stats.json", "watchlist.json", "count.json"):
         src = ROOT / "src" / "data" / name
         dst = ROOT / "public" / "data" / name
         if src.exists():
